@@ -1,0 +1,32 @@
+{
+  "queries": [
+    "Software Engineer",
+    "Software Development Engineer",
+    "Backend Engineer",
+    "Backend Software Engineer",
+    "Java Software Engineer",
+    "Java Backend Engineer",
+    "Java Developer",
+    "Java Software Developer",
+    "Software Developer",
+    "Java Engineer",
+    "Platform Engineer",
+    "Core Java Developer",
+    "Java Microservices Developer"
+  ],
+  "locations": [
+    "Pune, Maharashtra, India",
+    "Gurugram, Haryana, India",
+    "Noida, Uttar Pradesh, India",
+    "Bengaluru, Karnataka, India",
+    "Hyderabad, Telangana, India",
+    "Remote India"
+  ],
+  "max_experience_requirement": 5,
+  "current_experience": 3,
+  "results_per_search": 25,
+  "pages_per_search": 3,
+  "headless": false,
+  "linkedin_posted_within": "r86400",
+  "max_experience_years": 5
+}
