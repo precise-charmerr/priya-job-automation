@@ -2,6 +2,7 @@ import html
 import json
 import re
 import time
+from urllib.parse import urlencode, urlparse, parse_qs
 
 from playwright.sync_api import (
     sync_playwright,
@@ -13,14 +14,27 @@ SEARCH_URL = "https://in.indeed.com/jobs"
 
 
 def clean_text(text):
+    """Clean HTML-ish text while preserving useful paragraph breaks."""
     if not text:
         return ""
 
     text = html.unescape(str(text))
     text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+    text = re.sub(
+        r"</(?:p|div|li|h[1-6]|tr)\s*>",
+        "\n",
+        text,
+        flags=re.IGNORECASE,
+    )
     text = re.sub(r"<[^>]+>", " ", text)
 
-    return " ".join(text.split())
+    lines = []
+    for line in text.splitlines():
+        line = re.sub(r"[ \t]+", " ", line).strip()
+        if line:
+            lines.append(line)
+
+    return "\n".join(lines)
 
 
 def extract_job_id(href):
@@ -43,6 +57,15 @@ def extract_job_id(href):
         return match.group(1)
 
     return ""
+
+
+def get_url_selected_job_id(page):
+    """Return the job ID selected by Indeed's URL (usually vjk on search pages)."""
+    try:
+        params = parse_qs(urlparse(page.url).query)
+        return (params.get("vjk", [""])[0] or params.get("jk", [""])[0]).strip()
+    except Exception:
+        return ""
 
 
 def make_absolute_url(href):
@@ -347,14 +370,14 @@ def get_embedded_job_data(page):
             {}
         )
 
-        body = response.get(
-            "body",
-            {}
-        )
+        body = response.get("body", {}) if isinstance(response, dict) else {}
 
-        description = find_description_in_json(
-            body
-        )
+        # Indeed changes where it stores the selected job payload.
+        # Search the response body first, then the complete initialData
+        # object (only accepted later if the selected job ID matches).
+        description = find_description_in_json(body)
+        if not description:
+            description = find_description_in_json(data)
 
         return {
             "job_id": selected_job_id,
@@ -392,7 +415,11 @@ def extract_description_from_two_pane(
     description_selectors = [
         "#jobDescriptionText",
         "[data-testid='jobDescriptionText']",
+        "[data-testid*='jobDescription']",
+        ".react-native-html-content.simple-job-description-html",
+        "[class*='simple-job-description-html']",
         ".jobsearch-JobComponent-description",
+        "[id*='jobDescription']",
         "[class*='jobDescription']",
     ]
 
@@ -447,32 +474,51 @@ def extract_description_from_two_pane(
             f"{expected_job_id}"
         )
 
-    # ---------------------------------------------------------
-    # IMPORTANT:
-    #
-    # Only accept embedded description when the selected
-    # job really is the job we are currently processing.
-    # ---------------------------------------------------------
-
-    if (
-        expected_job_id
-        and embedded_job_id
-        and embedded_job_id != expected_job_id
-    ):
-        print(
-            "        Embedded data belongs to a different "
-            "job. Ignoring it."
-        )
-
-        return ""
-
-    if embedded_description:
+    # Embedded JSON is accepted only when its own selected job ID matches.
+    # Indeed's _initialData can remain stale while the visible two-pane DOM
+    # updates, so a mismatch here must not prevent trying the verified DOM.
+    if embedded_job_id == expected_job_id and embedded_description:
         print(
             f"        Embedded description found "
             f"({len(embedded_description)} chars)"
         )
-
         return embedded_description
+
+    if embedded_job_id and embedded_job_id != expected_job_id:
+        print(
+            "        Embedded data is stale; ignoring it and checking the visible DOM."
+        )
+
+    # Last DOM fallback: Indeed sometimes changes the exact selector but
+    # leaves a description-related id/class/test id on the content node.
+    # Restrict candidates to description-labelled elements and choose the
+    # longest visible text, rather than reading the whole page body.
+    try:
+        candidates = page.evaluate("""
+            () => {
+              const nodes = Array.from(document.querySelectorAll(
+                '[id*="description" i], [class*="description" i], [data-testid*="description" i]'
+              ));
+              return nodes.map((node) => ({
+                label: [node.id, node.className, node.getAttribute('data-testid')]
+                  .filter(Boolean).join(' ').slice(0, 180),
+                text: (node.innerText || node.textContent || '').trim()
+              })).filter(x => x.text.length >= 100)
+                .sort((a, b) => b.text.length - a.text.length)
+                .slice(0, 8);
+            }
+        """)
+        for candidate in candidates:
+            candidate_text = clean_text(candidate.get("text", ""))
+            label = candidate.get("label", "").lower()
+            if len(candidate_text) >= 100 and "snippet" not in label:
+                print(
+                    f"        Description candidate found via DOM scan "
+                    f"({len(candidate_text)} chars; {candidate.get('label', '')})"
+                )
+                return candidate_text
+    except Exception as e:
+        print(f"        Description DOM scan failed: {e}")
 
     return ""
 
@@ -533,148 +579,151 @@ def click_job_card(page, card):
         return False
 
 
-def wait_for_selected_job(
-    page,
-    expected_job_id,
-    timeout_ms=7000,
-):
+def wait_for_selected_job(page, expected_job_id, timeout_ms=10000):
+    """Wait until the selected job is positively identified.
+
+    Do not treat the mere presence of a description element as proof that
+    the selected job changed: the previous job's description can remain in
+    the two-pane view while the next result is loading.
     """
-    Wait until Indeed's two-pane view appears to have
-    selected the expected job.
+    if not expected_job_id:
+        return False
 
-    Returns True if the selected job ID matches.
-    """
+    deadline = time.monotonic() + timeout_ms / 1000
 
-    start = time.time()
-
-    while (
-        (time.time() - start) * 1000
-        < timeout_ms
-    ):
-
+    while time.monotonic() < deadline:
         try:
-            embedded = get_embedded_job_data(
-                page
-            )
-
-            selected_job_id = embedded[
-                "job_id"
-            ]
-
-            if (
-                selected_job_id
-                and selected_job_id == expected_job_id
-            ):
+            embedded = get_embedded_job_data(page)
+            selected_job_id = embedded.get("job_id", "")
+            if selected_job_id == expected_job_id:
                 return True
-
         except Exception:
             pass
 
-        # Also check whether the description DOM
-        # has appeared.
+        # Indeed's search/two-pane URL uses `vjk` for the selected result.
+        # The previous implementation checked only `jk`, so it timed out
+        # even though the URL had changed to the requested job.
+        url_job_id = get_url_selected_job_id(page)
+        if url_job_id == expected_job_id:
+            return True
 
-        try:
-            for selector in [
-                "#jobDescriptionText",
-                "[data-testid='jobDescriptionText']",
-                ".jobsearch-JobComponent-description",
-            ]:
-
-                locator = page.locator(
-                    selector
-                ).first
-
-                if locator.count() == 0:
-                    continue
-
-                text = clean_text(
-                    locator.inner_text(
-                        timeout=1000
-                    )
-                )
-
-                if len(text) >= 100:
-                    return True
-
-        except Exception:
-            pass
-
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(250)
 
     return False
 
 
-def extract_full_description(
-    page,
-    card,
-    job_id,
-):
-    """
-    Click the selected search result and retrieve its
-    full description.
+def get_dom_description_candidate(page):
+    """Return the most likely visible job-description text from the page."""
+    try:
+        result = page.evaluate("""
+            () => {
+              const exactSelectors = [
+                '#jobDescriptionText',
+                '[data-testid="jobDescriptionText"]',
+                '.react-native-html-content.simple-job-description-html',
+                '[class*="simple-job-description-html"]',
+                '.jobsearch-JobComponent-description'
+              ];
+              for (const selector of exactSelectors) {
+                const node = document.querySelector(selector);
+                const text = node && (node.innerText || node.textContent || '').trim();
+                if (text && text.length >= 100) return text;
+              }
+              const nodes = Array.from(document.querySelectorAll(
+                '[id*="description" i], [class*="description" i], [data-testid*="description" i]'
+              ));
+              const candidates = nodes.map(node => ({
+                label: [node.id, typeof node.className === 'string' ? node.className : '', node.getAttribute('data-testid')]
+                  .filter(Boolean).join(' ').toLowerCase(),
+                text: (node.innerText || node.textContent || '').trim()
+              })).filter(x => x.text.length >= 100 && !x.label.includes('snippet'))
+                .sort((a, b) => b.text.length - a.text.length);
+              return candidates.length ? candidates[0].text : '';
+            }
+        """)
+        return clean_text(result or "")
+    except Exception:
+        return ""
 
-    If the full description cannot be obtained, return the
-    search-card snippet as fallback.
-    """
 
-    snippet = extract_description(
-        card
-    )
-
+def extract_full_description(page, card, job_id):
+    """Select a job, verify its URL ID, and avoid returning stale pane text."""
     if not job_id:
-        return snippet
+        print("        No job ID found; cannot verify description.")
+        return ""
 
-    print(
-        "        Opening two-pane job view..."
-    )
+    previous_url_id = get_url_selected_job_id(page)
+    previous_embedded = get_embedded_job_data(page)
+    previous_embedded_id = previous_embedded.get("job_id", "")
+    previous_dom_description = get_dom_description_candidate(page)
 
-    clicked = click_job_card(
-        page,
-        card
-    )
-
+    print("        Opening two-pane job view...")
+    clicked = click_job_card(page, card)
     if not clicked:
-        print(
-            "        Could not click job card."
-        )
+        print("        Could not click job card.")
+        return ""
 
-        return snippet
-
-    # Give Indeed a moment to update the two-pane view.
-
-    matched = wait_for_selected_job(
-        page,
-        job_id,
-        timeout_ms=7000,
-    )
-
+    matched = wait_for_selected_job(page, job_id, timeout_ms=10000)
     if not matched:
         print(
-            "        Could not confirm selected job ID."
+            "        Could not verify selected job ID in Indeed URL/data; "
+            "refusing to save potentially stale description."
         )
+        return ""
 
-    # Give the description a little additional time
-    # because the two-pane content can load after the
-    # selected job state changes.
-
-    page.wait_for_timeout(
-        1000
+    # The URL may update before React replaces the prior job's description.
+    # If we were on a different job, wait for the visible description to change
+    # or for the embedded selected-job ID to catch up.
+    deadline = time.monotonic() + 6
+    description = ""
+    same_job_was_already_selected = (
+        previous_url_id == job_id or previous_embedded_id == job_id
     )
 
-    description = extract_description_from_two_pane(
-        page,
-        job_id,
-    )
+    while time.monotonic() < deadline:
+        current_embedded = get_embedded_job_data(page)
+        current_embedded_id = current_embedded.get("job_id", "")
+        current_dom_description = get_dom_description_candidate(page)
+
+        if current_embedded_id == job_id and current_embedded.get("description"):
+            description = current_embedded["description"]
+            break
+
+        dom_is_new = (
+            current_dom_description
+            and len(current_dom_description) >= 100
+            and (
+                same_job_was_already_selected
+                or not previous_dom_description
+                or current_dom_description != previous_dom_description
+            )
+        )
+        if dom_is_new:
+            description = current_dom_description
+            break
+
+        page.wait_for_timeout(250)
 
     if description:
+        print(f"        Verified description extracted ({len(description)} chars).")
         return description
 
-    print(
-        "        Full description unavailable; "
-        "using search-card snippet."
-    )
+    # Final attempt: use the page's current selected-job DOM, but only if we
+    # did not switch from a different job or the description text changed.
+    current_dom_description = get_dom_description_candidate(page)
+    current_embedded = get_embedded_job_data(page)
+    if current_embedded.get("job_id") == job_id and current_dom_description:
+        return current_dom_description
+    if (
+        current_dom_description
+        and len(current_dom_description) >= 100
+        and (same_job_was_already_selected or current_dom_description != previous_dom_description)
+    ):
+        print(f"        Description found in updated DOM ({len(current_dom_description)} chars).")
+        return current_dom_description
 
-    return snippet
+    print("        Full description unavailable or pane did not update; leaving description empty.")
+    return ""
 
 
 def run_indeed(config):
@@ -750,11 +799,7 @@ def run_indeed(config):
                     # Open search page
                     # -------------------------------------------------
 
-                    url = (
-                        f"{SEARCH_URL}"
-                        f"?q={query}"
-                        f"&l={location}"
-                    )
+                    url = f"{SEARCH_URL}?{urlencode({'q': query, 'l': location})}"
 
                     print(
                         "    Opening first result page..."
@@ -796,14 +841,21 @@ def run_indeed(config):
                         # Detect access-block pages
                         # -------------------------------------------------
 
+                        page_text_start = ""
+                        try:
+                            page_text_start = clean_text(
+                                search_page.locator("body").inner_text(timeout=3000)
+                            )[:2000].lower()
+                        except Exception:
+                            pass
+
                         if (
                             status == 403
-                            or "unusual traffic"
-                            in page_title.lower()
-                            or "access denied"
-                            in page_title.lower()
-                            or "just a moment"
-                            in page_title.lower()
+                            or "unusual traffic" in page_title.lower()
+                            or "access denied" in page_title.lower()
+                            or "just a moment" in page_title.lower()
+                            or "verify you are human" in page_text_start
+                            or "captcha" in page_text_start
                         ):
 
                             print(
@@ -924,12 +976,11 @@ def run_indeed(config):
                             # This is NOT just the old snippet assignment.
                             # -------------------------------------------------
 
-                            description = (
-                                extract_full_description(
-                                    search_page,
-                                    card,
-                                    job_id,
-                                )
+                            description_snippet = extract_description(card)
+                            description = extract_full_description(
+                                search_page,
+                                card,
+                                job_id,
                             )
 
                             print(
@@ -963,6 +1014,8 @@ def run_indeed(config):
                                 "experience": "",
                                 "skills": "",
                                 "description": description,
+                                "description_snippet": description_snippet,
+                                "full_description_found": len(description.strip()) >= 500,
                                 "url": link,
                             })
 

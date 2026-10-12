@@ -58,77 +58,110 @@ GENERIC_RESUME_TEX = r"""
 \href{https://github.com/precise-charmerr}{GitHub}
 \end{center}
 
-
 \vspace{1pt}
 
 \section*{PROFILE}
 \sectionrule
 
-Backend Software Engineer with 3 years of experience designing, implementing, and optimizing high-performance microservices, REST APIs, and distributed data pipelines using Java, Spring Boot, Python, and SQL. Strong background in distributed systems, resilient backend services, and API development, with hands-on experience in Redis, CI/CD, and Agile engineering.
+Backend Software Engineer with 3 years of experience building REST APIs,
+microservices, and distributed data pipelines using Java, Spring Boot,
+Python, and SQL. Experienced in backend performance optimization, Redis
+caching, and distributed systems, with hands-on project experience in
+Apache Kafka, Docker, and Kubernetes fundamentals. Familiar with
+AI-powered RAG applications, vector search, and LLM integrations.
 
 \section*{WORK EXPERIENCE}
 \sectionrule
 
-\entryHeader{Software Developer}{Jun 2023 -- Jul 2026}{Deutsche Bank}{Pune, Maharashtra}
+\entryHeader{Software Developer}{Jun 2023 -- Jul 2026}
+{Deutsche Bank}{Pune, Maharashtra}
 
 \begin{entryList}
 
-\item Designed, tuned, and deployed scalable RESTful APIs with FastAPI/Flask and Java Spring Boot to integrate complex data ingestion and Parquet-based analytics across internal services.
+\item Designed, tuned, and deployed scalable RESTful APIs with
+FastAPI/Flask and Java Spring Boot to integrate complex data ingestion
+and Parquet-based analytics across internal services.
 
-\item Architected and implemented a high-availability Redis distributed caching layer to decouple core authorization services, ensuring service reliability and up to 3 days of outage-free operational continuity.
+\item Architected and implemented a high-availability Redis distributed
+caching layer to decouple core authorization services, ensuring service
+reliability and up to 3 days of outage-free operational continuity.
 
-\item Optimized data lifecycle management and PySpark ETL pipelines handling 20M+ large data records, cutting pipeline execution runtime and improving database read/write performance.
+\item Optimized data lifecycle management and PySpark ETL pipelines
+handling 20M+ large data records, cutting pipeline execution runtime
+and improving database read/write performance.
 
-\item Collaborated closely with cross-functional Agile engineering teams, participating in sprint planning, code reviews, and CI/CD automation to uphold robust software quality and security standards.
+\item Collaborated with cross-functional Agile engineering teams,
+participating in sprint planning, code reviews, and CI/CD automation
+to uphold software quality and security standards.
 
-\item Contributed to system observability and on-call rotation readiness, proactively identifying and resolving backend service bottlenecks to maintain high system availability.
+\item Contributed to system observability and on-call rotation readiness,
+identifying and resolving backend service bottlenecks to maintain
+high system availability.
 
 \end{entryList}
 
 \section*{PROJECTS}
 \sectionrule
 
-\entryHeader{Document Q\&A Agent (AI-Powered RAG Service)}{Present}{Independent Project}{Pune, Maharashtra}
+\entryHeader{Event-Driven Order Processing System}
+{2026}{Independent Project}{Pune, Maharashtra}
 
 \begin{entryList}
 
-\item Developing an agentic Retrieval-Augmented Generation (RAG) backend utilizing Python, FastAPI, and LangGraph to automate document context evaluation and multi-step reasoning.
+\item Built Spring Boot producer and consumer services using Apache
+Kafka to enable asynchronous communication between order processing
+and notification components.
 
-\item Advanced structured prompt engineering and system context management to drive accurate, secure, and production-ready LLM outputs.
+\item Configured Kafka topics, partitions, message keys, and consumer
+groups to explore message distribution, offset management, and
+ordering behavior.
 
-\item Designed vector search infrastructure (FAISS/Chroma) to efficiently embed, index, and query unstructured data, exposing functionality via clean REST API endpoints.
+\item Used Docker and Docker Compose to run Kafka and supporting
+services locally, containerizing application services for development
+and testing.
 
 \end{entryList}
 
 \section*{SKILLS}
 \sectionrule
 
-\begin{tabularx}{\textwidth}{@{}p{1.85in}X@{}}
+\begin{tabularx}{\textwidth}{@{}p{1.35in}X@{}}
 
-\textbf{Languages} & Java $\bullet$ Python $\bullet$ SQL $\bullet$ JavaScript $\bullet$ HTML/CSS \\
+\textbf{Languages} &
+Java $\bullet$ Python $\bullet$ SQL $\bullet$ JavaScript $\bullet$ HTML/CSS \\[-1pt]
 
-\textbf{Backend \& Cloud Tech} & Spring Boot $\bullet$ Microservices $\bullet$ Spring MVC $\bullet$ RESTful APIs $\bullet$ Redis $\bullet$ PySpark $\bullet$ FastAPI $\bullet$ Flask $\bullet$ Spring Security \\
+\textbf{Backend Technologies} &
+Spring Boot $\bullet$ Spring MVC $\bullet$ Spring Security $\bullet$
+Hibernate/JPA $\bullet$ REST APIs $\bullet$ Microservices $\bullet$
+FastAPI $\bullet$ Flask $\bullet$ Apache Kafka $\bullet$ Redis \\[-1pt]
 
-\textbf{AI \& Prompt Engineering} & Prompt Engineering $\bullet$ RAG Architecture $\bullet$ LangGraph $\bullet$ Vector Search (FAISS/Chroma) $\bullet$ LLM Integrations \\
+\textbf{Tools \& Platforms} &
+Docker $\bullet$ Docker Compose $\bullet$ Kubernetes $\bullet$
+Git $\bullet$ Maven $\bullet$ CI/CD $\bullet$ Linux CLI $\bullet$
+Postman $\bullet$ Elasticsearch $\bullet$ SQL Server \\[-1pt]
 
-\textbf{Tools, DevOps \& Testing} & Git $\bullet$ CI/CD Pipelines $\bullet$ Maven $\bullet$ Postman $\bullet$ MS SQL Server $\bullet$ Elasticsearch $\bullet$ BDD Practices \\
-
-\textbf{Methodologies \& Concepts} & Code Review \& Security $\bullet$ Agile / Scrum $\bullet$ Distributed Systems $\bullet$ Multithreading $\bullet$ System Design $\bullet$ Object-Oriented Programming (OOP) \\
+\textbf{Core Concepts} &
+Distributed Systems $\bullet$ Multithreading $\bullet$ OOP $\bullet$
+System Design $\bullet$ PySpark $\bullet$ Agile/Scrum $\bullet$ BDD
 
 \end{tabularx}
 
 \section*{EDUCATION \& ACHIEVEMENTS}
 \sectionrule
 
-\entryHeader{BE in Computer Engineering}{Jul 2019 -- Jun 2023}{Army Institute of Technology}{Pune, Maharashtra}
+\entryHeader{BE in Computer Engineering}{Jul 2019 -- Jun 2023}
+{Army Institute of Technology}{Pune, Maharashtra}
 
 \begin{entryList}
 
-\item GPA: 8.74/10 | Relevant Coursework: Data Structures \& Algorithms, DBMS, OOP, System Design, Software Engineering
+\item GPA: 8.74/10 | Relevant Coursework: Data Structures \& Algorithms,
+DBMS, OOP, System Design, Software Engineering
 
-\item \textbf{Honors \& Mentorship:} Google WE (Women Engineers) Program Scholar $\bullet$ Microsoft Engage Mentee
+\item \textbf{Honors \& Mentorship:} Google WE (Women Engineers)
+Program Scholar $\bullet$ Microsoft Engage Mentee
 
 \end{entryList}
+
 
 \end{document}
 """
@@ -458,12 +491,12 @@ following approved list of technologies, tools, frameworks, databases,
 architectures, and engineering concepts:
 
 Google Cloud, BigQuery, AWS, Cloud Functions, Pub/Sub,
-Docker, Kubernetes, Unit Testing, Integration Testing, Azure Cloud,
-Event-Driven Architecture, PostgreSQL, Cassandra, NoSQL Databases,
+Unit Testing, Integration Testing, Azure Cloud,
+Event-Driven Architecture, PostgreSQL, Cassandra,  NoSQL Databases,
 Performance Optimization, Test-Driven Development (TDD), MongoDB,
 Next.js, Angular, Infrastructure as Code, Terraform, ARM Templates,
-CloudFormation, JUnit or Mockito, Hibernate, JPA, AWS Cloud services,
-kafka, messaging systems,
+CloudFormation, JUnit or Mockito, Hibernate, JPA, AWS Cloud services,  messaging systems
+
 
 Identify skills from this list that are explicitly relevant to the
 target Job Description but are NOT already supported by my Master
