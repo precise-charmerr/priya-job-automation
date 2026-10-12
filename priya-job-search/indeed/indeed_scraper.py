@@ -799,7 +799,11 @@ def run_indeed(config):
                     # Open search page
                     # -------------------------------------------------
 
-                    url = f"{SEARCH_URL}?{urlencode({'q': query, 'l': location})}"
+                    url = f"{SEARCH_URL}?{urlencode({
+                        'q': query,
+                        'l': location,
+                        'fromage': 1
+                    })}"
 
                     print(
                         "    Opening first result page..."
