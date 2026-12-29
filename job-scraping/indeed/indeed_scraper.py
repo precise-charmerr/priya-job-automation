@@ -728,127 +728,60 @@ def extract_full_description(page, card, job_id):
 
 def run_indeed(config):
     jobs = []
-
     queries = config["queries"]
     locations = config["locations"]
+    results_per_search = config.get("results_per_search", 25)
+    headless = config.get("headless", False)
+    card_ready_timeout = config.get("indeed_card_wait_ms", 5000)
+    card_delay_seconds = config.get("indeed_card_delay_seconds", 0.5)
 
-    results_per_search = config.get(
-        "results_per_search",
-        25
-    )
+    # Reuse a single browser session across all query/location combinations.
+    # This avoids repeatedly paying Chromium startup and browser-context costs.
+    # It does not attempt to bypass access controls; block/CAPTCHA pages are skipped.
+    description_cache = {}
 
-    headless = config.get(
-        "headless",
-        False
-    )
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=headless)
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 900},
+            locale="en-IN",
+        )
+        search_page = context.new_page()
 
-    # Each query/location search gets its own fresh browser.
-    #
-    # This isolates individual searches so a block on one
-    # request does not automatically terminate the whole run.
-    #
-    # This is not intended to bypass a CAPTCHA or other
-    # access control.
-    #
-    # If a fresh browser receives a 403/block page, that search
-    # is skipped and we continue with the remaining searches.
-
-    for query in queries:
-
-        for location in locations:
-
-            print(
-                f"\n  Indeed: "
-                f"{query} | {location}"
-            )
-
-            captured_for_search = 0
-
-            with sync_playwright() as p:
-
-                browser = None
-                context = None
-                search_page = None
-
-                try:
-
-                    print(
-                        "    Starting fresh browser..."
-                    )
-
-                    browser = p.chromium.launch(
-                        headless=headless
-                    )
-
-                    context = browser.new_context(
-                        viewport={
-                            "width": 1440,
-                            "height": 900,
-                        },
-                        locale="en-IN",
-                        user_agent=(
-                            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                            "AppleWebKit/537.36 (KHTML, like Gecko) "
-                            "Chrome/140.0.0.0 Safari/537.36"
-                        ),
-                    )
-
-                    search_page = context.new_page()
-
-                    # -------------------------------------------------
-                    # Open search page
-                    # -------------------------------------------------
-
-                    url = f"{SEARCH_URL}?{urlencode({
-                        'q': query,
-                        'l': location,
-                        'fromage': 1
-                    })}"
-
-                    print(
-                        "    Opening first result page..."
-                    )
+        try:
+            for query in queries:
+                for location in locations:
+                    print(f"\n  Indeed: {query} | {location}")
+                    captured_for_search = 0
+                    url = f"{SEARCH_URL}?{urlencode({'q': query, 'l': location, 'fromage': 1})}"
 
                     try:
-
+                        print("    Opening search page...")
                         response = search_page.goto(
                             url,
                             wait_until="domcontentloaded",
-                            timeout=30000
+                            timeout=30000,
                         )
+                        status = response.status if response else None
+                        print(f"    HTTP status: {status}")
 
-                        search_page.wait_for_timeout(
-                            2000
-                        )
+                        try:
+                            search_page.wait_for_selector(
+                                "div.job_seen_beacon, [data-jk], "
+                                "[data-testid='slider_item'], "
+                                "[data-testid='job-card'], article",
+                                state="attached",
+                                timeout=card_ready_timeout,
+                            )
+                        except PlaywrightTimeoutError:
+                            # Check for a block page before reporting no cards.
+                            pass
 
-                        status = (
-                            response.status
-                            if response
-                            else None
-                        )
-
-                        print(
-                            f"    HTTP status: "
-                            f"{status}"
-                        )
-
-                        page_title = clean_text(
-                            search_page.title()
-                        )
-
-                        print(
-                            f"    Page title: "
-                            f"{page_title}"
-                        )
-
-                        # -------------------------------------------------
-                        # Detect access-block pages
-                        # -------------------------------------------------
-
+                        page_title = clean_text(search_page.title())
                         page_text_start = ""
                         try:
                             page_text_start = clean_text(
-                                search_page.locator("body").inner_text(timeout=3000)
+                                search_page.locator("body").inner_text(timeout=2000)
                             )[:2000].lower()
                         except Exception:
                             pass
@@ -859,205 +792,90 @@ def run_indeed(config):
                             or "access denied" in page_title.lower()
                             or "just a moment" in page_title.lower()
                             or "verify you are human" in page_text_start
+                            or "additional verification required" in page_text_start
                             or "captcha" in page_text_start
                         ):
+                            print("    Cloudflare challenge detected.")
+                            print("    Stopping Indeed scraping.")
+                            return jobs
 
-                            print(
-                                "    Indeed access was blocked "
-                                "for this search."
-                            )
-
-                            print(
-                                "    Skipping this search and "
-                                "continuing with the next one."
-                            )
-
-                            continue
-
-                        # -------------------------------------------------
-                        # Find job cards
-                        # -------------------------------------------------
-
-                        cards = find_job_cards(
-                            search_page
-                        )
-
+                        cards = find_job_cards(search_page)
                         if cards is None:
-
-                            print(
-                                "    No job cards found."
-                            )
-
+                            print("    No job cards found.")
                             continue
 
                         card_count = cards.count()
+                        print(f"    First page: {card_count} cards")
 
-                        print(
-                            f"    First page: "
-                            f"{card_count} cards"
-                        )
-
-                        # -------------------------------------------------
-                        # Process cards
-                        # -------------------------------------------------
-
-                        for index in range(
-                            card_count
-                        ):
-
-                            if (
-                                captured_for_search
-                                >= results_per_search
-                            ):
+                        for index in range(card_count):
+                            if captured_for_search >= results_per_search:
                                 break
 
-                            card = cards.nth(
-                                index
-                            )
-
-                            title = extract_title(
-                                card
-                            )
-
+                            card = cards.nth(index)
+                            title = extract_title(card)
                             if not title:
                                 continue
 
-                            company = extract_company(
-                                card
-                            )
+                            company = extract_company(card)
+                            job_location = extract_location(card)
+                            salary = extract_salary(card)
+                            link = extract_job_url(card)
+                            job_id = extract_job_id(link)
+                            snippet = extract_description(card)
 
-                            job_location = (
-                                extract_location(
-                                    card
-                                )
-                            )
+                            print(f"\n      {title}")
+                            print(f"        Company: {company}")
+                            print(f"        Location: {job_location}")
+                            print(f"        Salary: {salary}")
+                            print(f"        Job ID: {job_id}")
+                            print(f"        URL: {link}")
 
-                            salary = extract_salary(
-                                card
-                            )
-
-                            link = extract_job_url(
-                                card
-                            )
-
-                            job_id = extract_job_id(
-                                link
-                            )
-
-                            print(
-                                f"\n      {title}"
-                            )
-
-                            print(
-                                f"        Company: "
-                                f"{company}"
-                            )
-
-                            print(
-                                f"        Location: "
-                                f"{job_location}"
-                            )
-
-                            print(
-                                f"        Salary: "
-                                f"{salary}"
-                            )
-
-                            print(
-                                f"        Job ID: "
-                                f"{job_id}"
-                            )
-
-                            print(
-                                f"        URL: "
-                                f"{link}"
-                            )
-
-                            # -------------------------------------------------
-                            # IMPORTANT:
-                            #
-                            # Actually retrieve the description here.
-                            # This is NOT just the old snippet assignment.
-                            # -------------------------------------------------
-
-                            description_snippet = extract_description(card)
-                            description = extract_full_description(
-                                search_page,
-                                card,
-                                job_id,
-                            )
-
-                            print(
-                                f"        Description: "
-                                f"{len(description)} chars"
-                            )
-
-                            if description:
-                                print(
-                                    f"        Description preview: "
-                                    f"{description[:300]}"
-                                )
+                            if job_id and job_id in description_cache:
+                                description = description_cache[job_id]
+                                print("        Reusing cached description for duplicate job ID.")
                             else:
-                                print(
-                                    "        Description: "
-                                    "NOT FOUND"
-                                )
+                                description = extract_full_description(
+                                    search_page, card, job_id
+                                ) if job_id else ""
+                                if job_id:
+                                    description_cache[job_id] = description
 
-                            # -------------------------------------------------
-                            # Normalize to common job structure
-                            # -------------------------------------------------
+                            print(f"        Description: {len(description)} chars")
+                            if description:
+                                print(f"        Description preview: {description[:300]}")
+                            else:
+                                print("        Description: NOT FOUND")
 
                             jobs.append({
                                 "source": "Indeed",
                                 "title": title,
                                 "company": company,
-                                "location": (
-                                    job_location
-                                    or location
-                                ),
+                                "location": job_location or location,
                                 "experience": "",
                                 "skills": "",
                                 "description": description,
-                                "description_snippet": description_snippet,
+                                "description_snippet": snippet,
                                 "full_description_found": len(description.strip()) >= 500,
                                 "url": link,
                             })
-
                             captured_for_search += 1
 
-                            time.sleep(1)
+                            # A short courtesy pause remains between card selections;
+                            # the description helper already waits for the selected job.
+                            if card_delay_seconds > 0:
+                                time.sleep(card_delay_seconds)
 
                     except PlaywrightTimeoutError:
-
-                        print(
-                            "    Indeed search timed out."
-                        )
-
+                        print("    Indeed search timed out.")
                     except Exception as e:
+                        print(f"    Indeed search failed: {e}")
 
-                        print(
-                            f"    Indeed search failed: {e}"
-                        )
+                    print(f"\n    captured: {captured_for_search}")
+        finally:
+            search_page.close()
+            context.close()
+            browser.close()
 
-                finally:
-
-                    if search_page:
-                        search_page.close()
-
-                    if context:
-                        context.close()
-
-                    if browser:
-                        browser.close()
-
-            print(
-                f"\n    captured: "
-                f"{captured_for_search}"
-            )
-
-    print(
-        f"\n  Indeed total captured: "
-        f"{len(jobs)} jobs"
-    )
-
+    print(f"\n  Indeed total captured: {len(jobs)} jobs")
     return jobs
+

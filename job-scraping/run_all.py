@@ -20,22 +20,22 @@ def main():
     except Exception as e:
         print(f"LinkedIn failed: {e}")
         print("Continuing with Naukri...")
+#
+#     print("\n[2/2] Naukri")
+#     try:
+#         naukri_jobs = run_naukri(config)
+#         print(f"Naukri: {len(naukri_jobs)} jobs captured")
+#     except Exception as e:
+#         print(f"Naukri failed: {e}")
+#         print("Continuing with available results...")
 
-    print("\n[2/2] Naukri")
-    try:
-        naukri_jobs = run_naukri(config)
-        print(f"Naukri: {len(naukri_jobs)} jobs captured")
-    except Exception as e:
-        print(f"Naukri failed: {e}")
-        print("Continuing with available results...")
-
-    print("\n[3/3] Indeed")
-    try:
-        indeed_jobs = run_indeed(config)
-        print(f"Indeed: {len(indeed_jobs)} jobs captured")
-    except Exception as e:
-        print(f"Indeed failed: {e}")
-        print("Continuing with available results...")
+#     print("\n[3/3] Indeed")
+#     try:
+#         indeed_jobs = run_indeed(config)
+#         print(f"Indeed: {len(indeed_jobs)} jobs captured")
+#     except Exception as e:
+#         print(f"Indeed failed: {e}")
+#         print("Continuing with available results...")
 
     combine_and_write(linkedin_jobs + naukri_jobs + indeed_jobs, config)
 

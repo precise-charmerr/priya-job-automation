@@ -10,6 +10,8 @@ def run_naukri(config):
 
     results_per_search = config.get("results_per_search", 25)
 
+    description_cache = {}
+
     with sync_playwright() as p:
 
         browser = p.chromium.launch(
@@ -50,13 +52,21 @@ def run_naukri(config):
                         timeout=30000
                     )
 
-                    search_page.wait_for_timeout(2500)
-
                     if response and response.status >= 400:
-                        print(
-                            f"    HTTP {response.status}"
-                        )
+                        print(f"    HTTP {response.status}")
                         continue
+
+                    try:
+                        search_page.wait_for_selector(
+                            "div.srp-jobtuple-wrapper, div.cust-job-tuple, "
+                            "article.jobTuple, div[class*='jobTuple'], "
+                            "div[class*='cust-job-tuple']",
+                            state="attached",
+                            timeout=config.get("naukri_card_wait_ms", 5000),
+                        )
+                    except Exception:
+                        # Continue to selector fallback and let it report no cards.
+                        pass
 
                     selectors = [
                         "div.srp-jobtuple-wrapper",
@@ -149,90 +159,60 @@ def run_naukri(config):
                         description = ""
 
                         if link:
-
-                            try:
-                                print(
-                                    f"      Fetching JD..."
-                                )
-
-                                detail_page.goto(
-                                    link,
-                                    wait_until="domcontentloaded",
-                                    timeout=30000
-                                )
-
-                                detail_page.wait_for_timeout(1500)
-
-                                # Naukri has used several structures
-                                # for the JD container.
-                                description_selectors = [
-                                    ".job-desc .dang-inner-html",
-                                    ".dang-inner-html",
-                                    ".job-desc",
-                                    "section.job-desc",
-                                    "[class*='job-desc']"
-                                ]
-
-                                for selector in description_selectors:
-
-                                    locator = detail_page.locator(
-                                        selector
+                            cache_key = link.split("?", 1)[0].rstrip("/")
+                            if cache_key in description_cache:
+                                description = description_cache[cache_key]
+                                print("      Reusing cached JD for duplicate job URL.")
+                            else:
+                                try:
+                                    print("      Fetching JD...")
+                                    detail_page.goto(
+                                        link,
+                                        wait_until="domcontentloaded",
+                                        timeout=30000
                                     )
 
-                                    if locator.count():
-
-                                        text = (
-                                            locator
-                                            .first
-                                            .inner_text()
-                                            .strip()
+                                    description_selectors = [
+                                        ".job-desc .dang-inner-html",
+                                        ".dang-inner-html",
+                                        ".job-desc",
+                                        "section.job-desc",
+                                        "[class*='job-desc']"
+                                    ]
+                                    combined_selector = ", ".join(description_selectors)
+                                    try:
+                                        detail_page.locator(combined_selector).first.wait_for(
+                                            state="attached",
+                                            timeout=config.get("naukri_description_wait_ms", 5000)
                                         )
+                                    except Exception:
+                                        pass
 
-                                        # Avoid accidentally capturing
-                                        # a tiny unrelated element.
-                                        if len(text) >= 50:
-                                            description = text
-                                            break
+                                    for selector in description_selectors:
+                                        locator = detail_page.locator(selector)
+                                        if locator.count():
+                                            text = locator.first.inner_text(timeout=3000).strip()
+                                            if len(text) >= 50:
+                                                description = text
+                                                break
 
-                                # Final fallback:
-                                # locate the "Job Description" heading
-                                # and inspect its nearby container.
-                                if not description:
-
-                                    heading = detail_page.get_by_text(
-                                        "Job Description",
-                                        exact=True
-                                    )
-
-                                    if heading.count():
-
-                                        parent = heading.first.locator(
-                                            ".."
+                                    if not description:
+                                        heading = detail_page.get_by_text(
+                                            "Job Description", exact=True
                                         )
+                                        if heading.count():
+                                            parent = heading.first.locator("..")
+                                            text = parent.inner_text(timeout=3000).strip()
+                                            if len(text) >= 50:
+                                                description = text
 
-                                        text = (
-                                            parent
-                                            .inner_text()
-                                            .strip()
-                                        )
-
-                                        if len(text) >= 50:
-                                            description = text
-
-                                if description:
-                                    print(
-                                        f"      JD captured: "
-                                        f"{len(description)} chars"
-                                    )
-                                else:
-                                    print(
-                                        "      JD not available"
-                                    )
-
-                            except Exception as e:
-                                print(
-                                    f"      JD fetch failed: {e}"
-                                )
+                                    if description:
+                                        print(f"      JD captured: {len(description)} chars")
+                                    else:
+                                        print("      JD not available")
+                                except Exception as e:
+                                    print(f"      JD fetch failed: {e}")
+                                description_cache[cache_key] = description
 
                         jobs.append({
                             "source": "Naukri",

@@ -5,6 +5,9 @@ import json
 import re
 
 
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+
+
 # -------------------------------------------------------------------
 # Resume tailoring prompt
 # -------------------------------------------------------------------
@@ -1236,7 +1239,7 @@ def write_excel(jobs, path):
         1
     ):
 
-        ws.append([
+        row_values = [
             i,
             job.get("source", ""),
             job.get("title", ""),
@@ -1247,6 +1250,11 @@ def write_excel(jobs, path):
             job.get("description", ""),
             "",
             build_resume_prompt(job),
+        ]
+
+        ws.append([
+            sanitize_excel_value(value)
+            for value in row_values
         ])
 
         # Make the job URL clickable.
@@ -1561,3 +1569,9 @@ def combine_and_write(jobs, config):
     print(
         f"JSON: {js}"
     )
+
+def sanitize_excel_value(value):
+    """Remove control characters that Excel cells cannot store."""
+    if not isinstance(value, str):
+        return value
+    return ILLEGAL_CHARACTERS_RE.sub("", value)

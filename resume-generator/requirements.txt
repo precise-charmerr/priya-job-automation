@@ -1,1 +1,3 @@
-openpyxl
+# Legacy component dependency list retained for reference.
+# Use the repository-root requirements.txt to install one shared .venv.
+openpyxl>=3.1.2,<4.0

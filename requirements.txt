@@ -1,0 +1,6 @@
+# Shared environment for job scraping and resume PDF generation
+playwright>=1.55,<2
+openpyxl>=3.1,<4
+python-dotenv>=1.0,<2
+requests>=2.32,<3
+beautifulsoup4>=4.12,<5

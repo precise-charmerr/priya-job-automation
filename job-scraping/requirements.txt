@@ -1,0 +1,7 @@
+# Legacy component dependency list retained for reference.
+# Use the repository-root requirements.txt to install one shared .venv.
+playwright>=1.55,<2
+openpyxl>=3.1,<4
+python-dotenv>=1.0,<2
+requests>=2.32,<3
+beautifulsoup4>=4.12,<5

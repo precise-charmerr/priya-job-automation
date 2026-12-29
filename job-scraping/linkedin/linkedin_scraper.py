@@ -408,8 +408,9 @@ def run_linkedin(config):
         HEADERS
     )
 
-    # Track JD rate limiting globally.
+    # Track JD rate limiting globally and cache descriptions across overlapping searches.
     consecutive_jd_429 = 0
+    description_cache = {}
 
     # ---------------------------------------------------------------
     # Query / location loop
@@ -661,17 +662,17 @@ def run_linkedin(config):
 
                     if job_id:
 
-                        print(
-                            f"    Fetching JD: "
-                            f"{title}"
-                        )
-
-                        description = (
-                            fetch_description(
-                                session,
-                                job_id
+                        was_cached = job_id in description_cache
+                        if was_cached:
+                            description = description_cache[job_id]
+                            print(f"    Reusing cached JD: {title}")
+                        else:
+                            print(
+                                f"    Fetching JD: "
+                                f"{title}"
                             )
-                        )
+                            description = fetch_description(session, job_id)
+                            description_cache[job_id] = description
 
                         if description:
 
@@ -690,11 +691,9 @@ def run_linkedin(config):
                                 "      JD not available"
                             )
 
-                        # Small delay between detail
-                        # requests.
-                        time.sleep(
-                            JD_DELAY_SECONDS
-                        )
+                        # Preserve the existing conservative pacing for fresh requests only.
+                        if not was_cached:
+                            time.sleep(JD_DELAY_SECONDS)
 
                     else:
 
